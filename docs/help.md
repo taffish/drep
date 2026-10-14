@@ -1,67 +1,78 @@
-taf-drep 3.4.2-r1
+taf-drep 4.0.3-r1
 
-TAFFISH wrapper for dRep, a tool for comparing and de-replicating microbial
-genomes and metagenome-assembled genomes.
+Purpose:
+  Compare microbial genomes and select non-redundant representatives.
 
-Common use:
-  taf-drep -- --help
-  taf-drep dRep -h
-  taf-drep dRep compare -h
+Usage:
+  taf-drep dRep compare out-compare -g genomes/*.fa -p 8
+  taf-drep dRep dereplicate out-derep -g genomes/*.fa -p 8 \
+    --genomeInfo genome_quality.csv
+  taf-drep -- -h
+
+Inputs:
+  One FASTA file per genome, with unique filenames; avoid spaces in paths.
+  Quality CSV/TSV: genome, completeness, contamination (percent, 0-100).
+  Raw CheckM1 --tab_table and CheckM2 quality_report.tsv are also accepted.
+  Provide a quality row for EVERY genome; partial tables try to invoke CheckM.
+  CheckM and its database are not included. Prepare quality separately.
+  Missing CheckM may exit 0 after an error: check logs AND representative output.
+  Use a fresh writable output directory to avoid reusing upstream cached results.
+
+Common tasks:
+  taf-drep dRep compare out-animf -g genomes/*.fa --S_algorithm ANImf -p 8
+  taf-drep dRep dereplicate out-plasmid -g plasmids/*.fa -l 1000 -p 8 \
+    --ignoreGenomeQuality --primary_skani_min_af_both --skani_extra=--small-genomes
+  taf-drep parse_stb.py --reverse -f genomes/*.fa -o genomes.stb
+
+Common options:
+  -p threads; -l minimum length; -pa primary ANI; -sa secondary ANI.
+  -comp minimum completeness; -con maximum contamination.
+  --primary_algorithm skani or MASH; --S_algorithm skani, ANImf, ANIn, fastANI.
+  --primary_skani_min_af_both requires coverage in BOTH directions at primary.
+  --ignoreGenomeQuality disables quality filtering/scoring; use deliberately.
+  It does not estimate quality or reproduce quality-selected representatives.
+
+Key outputs:
+  data_tables/Cdb.csv: cluster assignments; Wdb.csv: selected representatives.
+  dereplicated_genomes/: representative FASTAs; figures/: PDF plots.
+  log/ and data/: logs, intermediates and reusable work-directory caches.
+
+Backend use:
+  Inputs under the current directory need no extra mount:
+  Docker:    TAFFISH_CONTAINER_BACKEND=docker taf-drep dRep compare out-d \
+               -g genomes/*.fa -p 1
+  Podman:    TAFFISH_CONTAINER_BACKEND=podman taf-drep dRep compare out-p \
+               -g genomes/*.fa -p 1
+  Apptainer: TAFFISH_CONTAINER_BACKEND=apptainer taf-drep dRep compare out-a \
+               -g genomes/*.fa -p 1
+  Apptainer requires Linux and a matching-architecture image.
+
+Read-only shared inputs (optional; use the line for your backend):
+  export TAFFISH_DOCKER_RUN_ARGS='-v /srv/drep/project-v1:/inputs:ro'
+  export TAFFISH_PODMAN_RUN_ARGS='-v /srv/drep/project-v1:/inputs:ro'
+  export TAFFISH_APPTAINER_RUN_ARGS='--bind /srv/drep/project-v1:/inputs:ro'
+  taf-drep dRep dereplicate out-shared -g /inputs/a.fa /inputs/b.fa \
+    --genomeInfo /inputs/quality.csv -p 1
+  A data owner can prepare these project inputs once; users need read access.
+  Output remains in your writable current directory, not the shared input tree.
+
+Immediate warnings:
+  ScaffoldLevel_dRep.py is retained UNMODIFIED but has a known upstream bug:
+  it drops each FASTA record's first sequence line when calculating length.
+  This can cause division by zero or incorrect coverage. Do not use it for
+  scaffold analysis; use a separately validated tool/version for that task.
+  The main dRep compare/dereplicate workflows use a different length routine.
+  v4 defaults to skani and sparse Mdb tables; results can differ from v3.
+  gANI/goANI dependencies are not bundled; choose one of the methods above.
+  Use explicit "taf-drep dRep SUBCOMMAND", not "taf-drep SUBCOMMAND".
+
+More help:
   taf-drep dRep dereplicate -h
   taf-drep dRep check_dependencies
+  https://github.com/taffish/drep
+  https://drep.readthedocs.io/
 
-Compare genomes:
-  taf-drep dRep compare drep-compare -g genome1.fa genome2.fa -p 8
-
-De-replicate genomes:
-  taf-drep dRep dereplicate drep-derep -g genomes/*.fa -p 8 \
-    --genomeInfo genome_quality.csv
-
-If you do not want dRep to use genome quality scoring:
-  taf-drep dRep dereplicate drep-derep -g genomes/*.fa -p 8 \
-    --ignoreGenomeQuality
-
-TAF app options:
-  -h, --help       Show this help text
-  -v, --version    Show package and command version
-  --compile        Print generated shell code instead of running it
-  --               Stop parsing TAFFISH wrapper options
-
-Command-mode notes:
-  dRep has subcommands such as compare and dereplicate. Because this is a
-  TAFFISH tool app with command mode enabled, run the upstream command name
-  explicitly:
-    taf-drep dRep compare ...
-    taf-drep dRep dereplicate ...
-
-Included runtime tools:
-  - dRep 3.4.2
-  - Mash for primary clustering
-  - MUMmer nucmer/delta-filter/show-coords for default ANIm/ANImf comparisons
-  - fastANI for optional fastANI secondary comparisons
-  - Prodigal for ORF-calling paths used by some optional workflows
-
-Boundaries:
-  - CheckM is not bundled. It requires its own database and is often better run
-    as a separate quality-control step; pass the resulting quality table with
-    --genomeInfo, or use --ignoreGenomeQuality when appropriate.
-  - ANIcalculator/gANI and NSimScan/goANI are not bundled. Use the default
-    ANImf/ANIn paths or fastANI in this app.
-  - dRep can process many genomes, but smoke tests use tiny synthetic genomes
-    only to verify the container, dependencies, and minimal workflow paths.
-  - Production genome files and quality tables should be supplied by the user.
-
-Container:
-  image: ghcr.io/taffish/drep:3.4.2-r1
-  supported backends: apptainer, podman, docker
-  supported native platforms: linux/amd64, linux/arm64
-
-Upstream:
-  project: dRep
-  homepage: https://drep.readthedocs.io/
-  source:   https://github.com/MrOlm/drep
-  version:  v3.4.2
-  package:  pypi://drep==3.4.2
-  license: MIT
-  citation: Olm et al. 2017, ISME Journal
-  doi: 10.1038/ismej.2017.126
+Wrapper options:
+  taf-drep --help       Show this help.
+  taf-drep --version    Show wrapper version (upstream version is in dRep -h).
+  taf-drep --compile    Print generated shell.

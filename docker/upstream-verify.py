@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""记录并验证官方 wheel 安装后的原始字节；只允许 pip 规范化脚本 shebang。"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sysconfig
+import zipfile
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+def verify(manifest):
+    data = json.loads(Path(manifest).read_text())
+    assert data['wheel_sha256'] == '963c60f844a6a0e57096342ec31c1c7f885ed3067a7aa8794f8f0b154124a90f'
+    for row in data['files']:
+        content = Path(row['installed']).read_bytes()
+        if row['script_body']:
+            content = content.split(b'\n', 1)[1]
+        assert digest(content) == row['sha256'], row['installed']
+    print('PASS upstream-original-bytes', len(data['files']))
+
+def record(wheel, manifest):
+    rows = []
+    with zipfile.ZipFile(wheel) as z:
+        for name in z.namelist():
+            if name.endswith('/') or name.endswith('/RECORD'):
+                continue
+            content = z.read(name)
+            script = '.data/scripts/' in name
+            installed = Path(sysconfig.get_path('scripts')) / Path(name).name if script else Path(sysconfig.get_path('purelib')) / name
+            if script:
+                content = content.split(b'\n', 1)[1]
+            rows.append(dict(member=name, installed=str(installed), script_body=script, sha256=digest(content)))
+    Path(manifest).write_text(json.dumps(dict(wheel_sha256=digest(Path(wheel).read_bytes()), files=rows), indent=2)+'\n')
+    verify(manifest)
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser()
+    p.add_argument('manifest')
+    p.add_argument('--record-wheel')
+    a = p.parse_args()
+    if a.record_wheel:
+        record(a.record_wheel, a.manifest)
+    else:
+        verify(a.manifest)
