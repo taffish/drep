@@ -1,14 +1,14 @@
 # taf-drep
 
-`drep` packages dRep **4.0.3-r1** for TAFFISH, for comparing and de-replicating microbial genomes and metagenome-assembled genomes (MAGs).
+`drep` packages dRep **4.0.5-r1** for TAFFISH, for comparing and de-replicating microbial genomes and metagenome-assembled genomes (MAGs).
 
 ## Package Identity
 
 - Command: `taf-drep`; kind: tool; packaging license: Apache-2.0.
-- Image: `ghcr.io/taffish/drep:4.0.3-r1`.
+- Image: `ghcr.io/taffish/drep:4.0.5-r1`.
 - Native platforms: `linux/amd64`, `linux/arm64`.
-- Upstream: [dRep v4.0.3](https://github.com/MrOlm/drep/releases/tag/v4.0.3), MIT;
-  tag commit `d2f68b9c961c96785fccc64b975462d4e4d562e5`.
+- Upstream: [dRep v4.0.5](https://github.com/MrOlm/drep/releases/tag/v4.0.5), MIT;
+  tag commit `dfac5556477ba48c492e789da84dd77847ab85d9`.
 
 ## What This App Packages
 
@@ -44,7 +44,7 @@ Matplotlib PDFs are static outputs, not a GUI/server. No GPU is required.
 ## Known Upstream Defect: Scaffold Helper
 
 **Do not use the bundled `ScaffoldLevel_dRep.py` for scaffold analysis.** The
-original 4.0.3 script skips each FASTA record's first sequence line when counting
+original 4.0.5 script skips each FASTA record's first sequence line when counting
 length. A single-line record is counted as zero and can cause division by zero;
 multiline/gzip records are undercounted, and coverage can exceed its correct
 value. Rewrapping FASTA is not a reliable fix.
@@ -135,6 +135,49 @@ Common defaults: minimum length 50,000 bp; minimum completeness 75%; maximum
 contamination 25%; primary ANI 0.9; secondary ANI 0.95. These are upstream
 defaults, not universal biological recommendations. Set `-p` for available CPUs.
 
+### Bad inputs and filename handling
+
+Since 4.0.4, a genome that skani cannot read is reported as missing from the
+primary or secondary results. Upstream can **continue** and give it its own
+cluster; this is not evidence of a genuine distinct genome. Inspect error logs
+and repair input FASTA before interpreting clusters or representatives. An
+all-unreadable multi-genome primary input set fails without a cluster table.
+A singleton skips comparison upstream, so it cannot validate FASTA readability.
+Leading comments
+are ignored by the main length/N50 parser, but are not a guarantee that every
+external comparison tool accepts a given FASTA.
+
+Version 4.0.5 passes external commands as argument lists and supplies neutral
+hardlinks/copies to ANImf's MUMmer invocation. This fixes upstream shell handling
+of genome filenames; it does not promise every legacy helper accepts arbitrary
+working-directory names. Prefer simple paths. TAFFISH command mode joins shell
+text. For a simple filename containing only spaces, pass literal shell quoting
+through the wrapper, for example:
+
+```sh
+taf-drep dRep compare out-names -g a.fa "'bin two.fa'" \\
+  --primary_algorithm MASH --S_algorithm ANImf -p 1
+```
+
+For names containing shell syntax (dollar signs, backticks, semicolons or quotes),
+use upstream's path-list input instead. A plain UTF-8 `genomes.txt` contains one
+container-visible genome path per line, with no shell quotes. Keep the list's
+own name and work/output directories simple:
+
+```sh
+taf-drep dRep compare out-list -g genomes.txt \
+  --primary_algorithm MASH --S_algorithm ANImf -p 1
+```
+
+TAFFISH 0.12 command mode can emit an unquoted heredoc for complex commands;
+inner single quotes do not prevent host-side command substitution in that form.
+Do not interpolate untrusted names or shell syntax into CLI command strings,
+including through host wildcard expansion. The path-list route keeps names as
+data and is tested through the real wrapper. Paths containing newlines or
+leading/trailing whitespace cannot be represented by upstream's line/strip
+parser; use ordinary filenames instead. Use a fresh output directory; inputs
+and shared quality tables must remain read-only.
+
 ## Output Notes
 
 - `data_tables/Bdb.csv`: retained input genomes and locations.
@@ -159,13 +202,13 @@ TAFFISH resume contract.
 
 ## Version 4 Migration and Boundaries
 
-Read the [fixed-tag changelog](https://github.com/MrOlm/drep/blob/v4.0.3/CHANGELOG.md)
+Read the [fixed-tag changelog](https://github.com/MrOlm/drep/blob/v4.0.5/CHANGELOG.md)
 before comparing results against older analyses:
 
 - Both clustering stages now default to skani; primary linkage defaults to
   single, while secondary linkage remains average.
-- Under skani, Mdb is sparse: genomes without an above-screen comparison need
-  not appear there. Use Bdb/Cdb, not Mdb, as the genome inventory.
+- Under skani, Mdb is sparse, with self-comparison rows since 4.0.4. Missing
+  pairwise rows are not zero-ANI measurements. Use Bdb/Cdb as the input inventory.
 - skani aligned coverage now uses 0–1 fractions. This corrects a results-affecting
   upstream bug, so older skani results can differ.
 - `--low_ram_primary_clustering` was removed; union-find handles single linkage.
@@ -243,7 +286,7 @@ The installation tree is immutable and Python bytecode writes are disabled.
 ## Reproducibility and Container Size
 
 The official wheel SHA256 is
-`963c60f844a6a0e57096342ec31c1c7f885ed3067a7aa8794f8f0b154124a90f`.
+`6ab8fee0aeed3ff9c9c01c1097cd624b75971d6115520c3ed9456f64f17d8b63`.
 All installed dRep modules, package metadata and script bodies are checked
 against that wheel. Only pip's standard shebang normalization is allowed.
 `/usr/share/drep/upstream.json` records those hashes. No upstream source is
@@ -263,65 +306,36 @@ inventories are retained under `/usr/share/drep`. Pip/apt caches, Python build
 headers and generated bytecode are removed in the installation layer, while
 runtime libraries, fonts, metadata and notices are retained.
 
-Final native image profiles (uncompressed `docker image inspect` size):
-
-| Platform | Image ID prefix | Size |
-| --- | --- | --- |
-| linux/amd64 | `b05129973168` | 580,399,287 bytes (553.5 MiB) |
-| linux/arm64 | `d8fcd79f96c0` | 593,583,833 bytes (566.1 MiB) |
-
-Most remaining space is the Python scientific/PDF runtime (394/382 MiB for
-amd64/arm64), native runtime libraries and fonts. No compiler, Rust source,
-pip cache or Python development headers remain in the final stage. Notices
-cover 28 Python distributions, 131 Debian packages and 147 normal Rust
-dependencies on each platform, including 23 supplement files.
+Final native image sizes are 594,899,250 bytes (ARM64) and 581,714,708 bytes
+(amd64), as reported by the classic Docker image store. These are uncompressed
+image sizes, not registry transfer sizes. The ARM64 profile attributes about
+356 MiB to Python packages, 108 MiB to `/usr/lib` and 5.4 MiB to dRep metadata
+and notices. Required numerical libraries and PDF fonts are retained.
 
 ## Testing
 
-Build-time checks cover exact identity, imports/tiny native calculations, core
-help and dependency visibility. Complete clustering and PDF rendering are
-runtime-only. Each manifest command runs in a fresh offline container:
-default skani, Mash+ANImf/ANIn/fastANI, complete CSV/raw CheckM1/raw CheckM2
-quality input, explicit bypass, representative FASTA identity, PDFs, gzip/STB,
-the 4.0.3 bidirectional primary-coverage flag and missing-quality failure.
+Build-time gates check exact identity, imports/tiny native calculations, help
+and packaged dependencies. Complete clustering and PDFs are runtime-only.
+The manifest covers skani, Mash+ANImf/ANIn/fastANI, supplied native/CheckM1/CheckM2
+quality tables, explicit bypass, representative identity, gzip/STB, bidirectional
+coverage, missing quality, literal filenames and unreadable-input diagnostics.
+The retained scaffold defect has a separate expected-failure reproduction,
+never counted as successful scaffold functionality.
 
-The scaffold expected-failure test is deliberately separate from the manifest's
-supported main-path tests. Original-byte verification includes that script, so
-a silent fix or replacement cannot be mistaken for unmodified upstream.
-
-Both native builds use the canonical Action's app-root context and
-`docker/Dockerfile`. Current-candidate runtime evidence:
-
-| Native platform | Backend | Exact probes | Real generated wrapper |
-| --- | --- | --- | --- |
-| amd64 | Docker | 31 normal + 31 read-only | 15 checks passed |
-| amd64 | Podman | 31 normal + 31 read-only | 15 checks passed |
-| amd64 | Apptainer | 31 on the actual read-only SIF | 15 checks passed |
-| arm64 | Docker | 31 normal + 31 read-only | Not separately validated to completion; host service failure |
-| arm64 | Podman | 31 normal + 31 read-only | 15 checks passed |
-| arm64 | Apptainer | Not separately validated | Not separately validated |
-
-The totals are 279 exact probes and 60 completed wrapper checks, including
-expected negative cases. Nine separate scaffold-defect reproductions are not
-functional passes. Wrapper tests cover actual read-only shared inputs, input
-hash preservation, ordinary-user persistent output, command mode, pipe and
-quoted helper output paths. Additional tests cover the main workflow's FASTA
-length/N50 routines, real Prodigal execution, documented plasmid options,
-dynamic libraries, diagnostic propagation and corrupt identity manifests.
-
-The arm64 Docker wrapper attempt was interrupted twice by Docker Desktop's
-filesystem event service (`injecting event blocked for 60s` / engine EOF),
-including after an authorized restart. It is not counted as a successful
-combination. Use the validated arm64 Podman path or native amd64 Docker as an
-alternative. Native-platform and backend gates are independently covered;
-this thin CLI has no architecture-specific mount/device/service coupling.
-No backend exception is requested or implied. Observe the canonical native
-Action and Index after manual publication; actual app regressions require a
-new immutable release, not replacement of this release.
-
-Synthetic fixtures verify packaging/runtime functionality, not production MAG
-catalog accuracy, full CheckM resource compatibility, performance or a new
-scientific result.
+Native ARM64 Docker/Podman and xjp amd64 Docker/Podman/Apptainer validation
+passed 297 exact probes and 90 generated-wrapper checks. Docker/Podman exact
+commands were checked in both normal and ordinary-user read-only containers;
+Apptainer used an actual SIF. Shared-input hashes and persistent-output ownership
+were verified. ARM64 Docker wrapper checks used a genuine rootless Docker 29.10.1
+daemon in an independent Linux VM, with the same image config and file layers
+as the native Docker Desktop build/exact probes; namespace UID 0 mapped to the
+ordinary host user. This does not claim that Docker Desktop's VM failure was fixed.
+Static PDF outputs were rendered and visually inspected. Expected-failure
+reproductions of the retained scaffold defect are not scaffold functionality
+acceptance.
+Synthetic fixtures are packaging tests, not production scientific validation.
+Publication remains manual; inspect Action/Index after publication and use a
+new immutable successor for any app regression.
 
 ## License and Citation
 
@@ -330,7 +344,7 @@ MIT license, also declaring MIT OR Apache-2.0 in Cargo metadata. Debian tools
 and Python dependencies retain their own licenses/notices in the image; MUMmer,
 Mash, fastANI and Prodigal are not relicensed by this wrapper.
 
-The dRep 4.0.3 source and wheel declare MIT but do not include a separate
+The dRep 4.0.5 source and wheel declare MIT but do not include a separate
 LICENSE/COPYING file. The original setup.py license declaration is retained at
 `/usr/share/drep/upstream-setup.py`, with the untouched installed METADATA and
 upstream source notices. No invented copyright attribution or replacement

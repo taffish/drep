@@ -17,7 +17,7 @@ import sys
 import tempfile
 import traceback
 
-VERSION = "4.0.3"
+VERSION = "4.0.5"
 
 
 def require(ok, message):
@@ -183,6 +183,70 @@ def main(mode, root):
         require("Cannot locate the program checkm" in p.stdout, "partial quality did not stop at unbundled CheckM")
         print("UPSTREAM_MISSING_CHECKM_EXIT", p.returncode)
         require(not (root / "out/data_tables/Wdb.csv").exists(), "invalid quality yielded winners")
+    elif mode == "filename-safety":
+        import drep
+        fixture(root)
+        unusual = 'bin 2_$(touch drep_marker)`touch drep_marker2`;name.fa'
+        shutil.copyfile(root / "b.fa", root / unusual)
+        inputs = [root / "a.fa", root / unusual]
+        before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
+        previous = Path.cwd()
+        try:
+            os.chdir(root)
+            drep.run_cmd([sys.executable, "-c", "import sys; print(sys.argv[1])", unusual,
+                          ">", str(root / "literal.txt")])
+            require((root / "literal.txt").read_text().strip() == unusual, "argv was not literal")
+            for command, options, error in [("echo unsafe", {}, TypeError),
+                                            (["echo", "unsafe"], {"shell": True}, ValueError)]:
+                try:
+                    drep.run_cmd(command, **options)
+                except error:
+                    pass
+                else:
+                    raise RuntimeError("upstream shell-command rejection failed")
+        finally:
+            os.chdir(previous)
+        run(["dRep", "compare", "safe-out", "-g", "a.fa", unusual, "-p", "1",
+             "--primary_algorithm", "MASH", "--S_algorithm", "ANImf", "--debug"], root)
+        out = root / "safe-out"
+        c = rows(out / "data_tables/Cdb.csv")
+        require({r["genome"] for r in c} == set(before), "literal genome names changed")
+        require(len({r["secondary_cluster"] for r in c}) == 1, "literal-name ANI cluster changed")
+        n = rows(out / "data_tables/Ndb.csv")
+        pairs = [r for r in n if r["reference"] != r["querry"]]
+        require(len(pairs) == 2 and all(float(r["ani"]) > .98 for r in pairs), "literal-name ANI failed")
+        neutral = list((out / "data/ANImf_files/nucmer_safe_names").glob("*.fasta"))
+        require(len(neutral) == 2 and all(not p.is_symlink() for p in neutral), "neutral input links missing")
+        require(not list(root.rglob("drep_marker*")), "a filename was interpreted as shell code")
+        require(before == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}, "inputs changed")
+        pdfs(out)
+    elif mode == "input-diagnostics":
+        from drep.d_filter import calc_fasta_length, calc_n50
+        genomes = fixture(root)[:2]
+        commented = "; metadata is not sequence\n\n" + (root / "a.fa").read_text()
+        for name in ("commented.fa", "commented.fa.gz"):
+            path = root / name
+            path.write_bytes(gzip.compress(commented.encode()) if name.endswith(".gz") else commented.encode())
+            require(calc_fasta_length(str(path)) == 200000 and calc_n50(str(path)) == 200000,
+                    "leading FASTA comments affected length/N50")
+        bad = "unreadable.fa"
+        (root / bad).write_text("this line is not FASTA\n" + (root / "a.fa").read_text())
+        for label, flags, stage, column in [
+                ("primary", [], "primary skani", "primary_cluster"),
+                ("secondary", ["--primary_algorithm", "MASH"], "secondary clustering (skani)", "secondary_cluster")]:
+            text = run(["dRep", "compare", label, "-g", *genomes, bad, "-p", "1", *flags], root)
+            require(f"missing from the {stage} results: {bad}" in text, "missing unreadable-input diagnostic")
+            c = rows(root / label / "data_tables/Cdb.csv")
+            require({r["genome"] for r in c} == {*genomes, bad}, "unreadable genome silently dropped")
+            bad_cluster = next(r[column] for r in c if r["genome"] == bad)
+            require(sum(r[column] == bad_cluster for r in c) == 1, "unreadable genome not isolated")
+        shutil.copyfile(root / bad, root / "unreadable2.fa")
+        # A singleton skips comparison upstream; use two inputs to exercise skani.
+        p = subprocess.run(["dRep", "compare", "all-bad", "-g", bad, "unreadable2.fa", "-p", "1"], cwd=root,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180)
+        print(p.stdout, flush=True)
+        require(p.returncode != 0 and "wrote no output" in p.stdout, "all-bad input did not fail clearly")
+        require(not (root / "all-bad/data_tables/Cdb.csv").exists(), "all-bad input produced clusters")
     elif mode == "known-defect":
         # 加载实际安装的完整官方脚本；不替换任何科学函数或输入解析器。
         spec = importlib.util.spec_from_file_location("original_scaffold", shutil.which("ScaffoldLevel_dRep.py"))
@@ -223,7 +287,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["identity", "interface", "dependencies", "default", "animf",
                                        "anin", "fastani", "quality-csv", "checkm1-table", "checkm2-table", "bypass", "helpers",
-                                       "plasmid", "missing-quality", "known-defect"])
+                                       "plasmid", "missing-quality", "filename-safety", "input-diagnostics", "known-defect"])
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="drep-smoke-") as directory:
         root = Path(directory)

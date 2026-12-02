@@ -1,0 +1,6 @@
+{
+  "artifact": "taf-drep-v4.0.5-r1",
+  "schema": "taffish.build/v1",
+  "source_sha256": "9058024714f8285a96c0c1b7e4454fe2e36926513c3f9848353a77a981d686fa",
+  "wrapper_sha256": "e7e9b8e2434a659a40cdaeb2645920d43258dca77da9ff859677215c907dd9bc"
+}

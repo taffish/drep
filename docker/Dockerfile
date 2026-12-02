@@ -30,8 +30,8 @@ RUN sh /src/collect-skani-notices.sh
 
 FROM python:3.11-slim-bookworm@sha256:2333bd330d12de02514770b3585cad313644316047cdee24a7acfdece6de6efb
 
-ARG DREP_VERSION=4.0.3
-ARG DREP_SHA256=963c60f844a6a0e57096342ec31c1c7f885ed3067a7aa8794f8f0b154124a90f
+ARG DREP_VERSION=4.0.5
+ARG DREP_SHA256=6ab8fee0aeed3ff9c9c01c1097cd624b75971d6115520c3ed9456f64f17d8b63
 ENV DEBIAN_FRONTEND=noninteractive \
     PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 \
     PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg \
@@ -74,7 +74,11 @@ RUN set -eux; \
     find /usr/local/lib/python3.11 -type d -name __pycache__ -prune -exec rm -rf '{}' +; \
     rm -rf /usr/local/include/python3.11
 COPY docker/drep-smoke.py /usr/local/bin/drep-smoke
+# Cargo archives can retain group-only notice permissions. Runtime users must
+# be able to traverse and read packaged notices; do not grant write permission.
 RUN set -eu; chmod 755 /usr/local/bin/drep-smoke; \
+    find /usr/share/drep -type d -exec chmod a+rx '{}' +; \
+    find /usr/share/drep -type f -exec chmod a+r '{}' +; \
     drep-smoke identity; drep-smoke interface; drep-smoke dependencies
 # 完整聚类、绘图及外部输入路径只在运行期验证，不作为架构脆弱的 build gate。
 WORKDIR /tmp

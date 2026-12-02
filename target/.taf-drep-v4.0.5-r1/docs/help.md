@@ -1,4 +1,4 @@
-taf-drep 4.0.3-r1
+taf-drep 4.0.5-r1
 
 Purpose:
   Compare microbial genomes and select non-redundant representatives.
@@ -16,6 +16,8 @@ Inputs:
   Provide a quality row for EVERY genome; partial tables try to invoke CheckM.
   CheckM and its database are not included. Prepare quality separately.
   Missing CheckM may exit 0 after an error: check logs AND representative output.
+  Unreadable skani inputs can log an error yet continue in their own cluster.
+  Repair bad inputs before interpreting clusters; an exit of 0 is not enough.
   Use a fresh writable output directory to avoid reusing upstream cached results.
 
 Common tasks:
@@ -65,6 +67,9 @@ Immediate warnings:
   v4 defaults to skani and sparse Mdb tables; results can differ from v3.
   gANI/goANI dependencies are not bundled; choose one of the methods above.
   Use explicit "taf-drep dRep SUBCOMMAND", not "taf-drep SUBCOMMAND".
+  Command mode joins shell text. For spaces use nested quotes: "'bin two.fa'".
+  Shell-special genome names: use -g genomes.txt, one container path per line.
+  Do not put shell syntax into CLI names/globs; inner quotes alone are unsafe.
 
 More help:
   taf-drep dRep dereplicate -h
