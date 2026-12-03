@@ -1,7 +1,7 @@
 [package]
 name = "drep"
 kind = "tool"
-version = "4.0.5"
+version = "4.0.6"
 release = 1
 license = "Apache-2.0"
 main = "src/main.taf"
@@ -17,7 +17,7 @@ pipe = true
 command_mode = true
 
 [container]
-image = "ghcr.io/taffish/drep:4.0.5-r1"
+image = "ghcr.io/taffish/drep:4.0.6-r1"
 dockerfile = "docker/Dockerfile"
 build_platforms = "linux/amd64,linux/arm64"
 
@@ -25,17 +25,17 @@ build_platforms = "linux/amd64,linux/arm64"
 domain = "bio"
 categories = ["metagenomics", "MAG", "genome-dereplication", "comparative-genomics", "ANI"]
 keywords = ["drep", "dRep", "MAG", "dereplication", "ANI", "skani", "Mash", "MUMmer", "fastANI", "Prodigal", "genome-quality", "plasmid"]
-description = "Unmodified dRep 4.0.5 for microbial genome comparison and dereplication with skani, Mash, MUMmer, fastANI and supplied genome quality tables."
+description = "Unmodified dRep 4.0.6 for microbial genome comparison and dereplication with skani, Mash, MUMmer, fastANI and supplied genome quality tables."
 
 [upstream]
 name = "dRep"
 type = "github"
 repo = "MrOlm/drep"
 homepage = "https://drep.readthedocs.io/"
-release_url = "https://github.com/MrOlm/drep/releases/tag/v4.0.5"
-downloads = "https://github.com/MrOlm/drep/releases/download/v4.0.5/drep-4.0.5-py3-none-any.whl; skani v0.3.2 source; Debian mash, mummer, fastani, prodigal"
-version = "4.0.5"
-commit = "dfac5556477ba48c492e789da84dd77847ab85d9"
+release_url = "https://github.com/MrOlm/drep/releases/tag/v4.0.6"
+downloads = "https://github.com/MrOlm/drep/releases/download/v4.0.6/drep-4.0.6-py3-none-any.whl; skani v0.3.2 source; Debian mash, mummer, fastani, prodigal"
+version = "4.0.6"
+commit = "7fc6278ef32de7b9f04989800a896a2e04f70c30"
 license = "MIT"
 citation = "Olm, Brown, Brooks, Firek, Baker, Burstein, Soenjoyo, Thomas, Morowitz, and Banfield 2017"
 doi = "10.1038/ismej.2017.126"
@@ -47,4 +47,4 @@ strip_prefix = "v"
 backend = "docker"
 timeout = 600
 exist = ["dRep", "parse_stb.py", "ScaffoldLevel_dRep.py", "drep-smoke", "python", "python3", "skani", "mash", "nucmer", "delta-filter", "show-coords", "fastANI", "prodigal", "sh", "bash", "perl"]
-test = ["drep-smoke identity", "drep-smoke interface", "drep-smoke dependencies", "drep-smoke default", "drep-smoke animf", "drep-smoke anin", "drep-smoke fastani", "drep-smoke quality-csv", "drep-smoke checkm1-table", "drep-smoke checkm2-table", "drep-smoke bypass", "drep-smoke helpers", "drep-smoke plasmid", "drep-smoke missing-quality", "drep-smoke filename-safety", "drep-smoke input-diagnostics"]
+test = ["drep-smoke identity", "drep-smoke interface", "drep-smoke dependencies", "drep-smoke default", "drep-smoke animf", "drep-smoke anin", "drep-smoke fastani", "drep-smoke quality-csv", "drep-smoke checkm1-table", "drep-smoke checkm2-table", "drep-smoke bypass", "drep-smoke helpers", "drep-smoke plasmid", "drep-smoke missing-quality", "drep-smoke filename-safety", "drep-smoke input-diagnostics", "drep-smoke zero-thresholds"]

@@ -17,7 +17,7 @@ import sys
 import tempfile
 import traceback
 
-VERSION = "4.0.5"
+VERSION = "4.0.6"
 
 
 def require(ok, message):
@@ -144,6 +144,32 @@ def main(mode, root):
         out = clusters(root, "out")
         winners(root, out, {"a.fa", "c.fa"})
         pdfs(out)
+    elif mode == "zero-thresholds":
+        import pandas as pd
+        from drep.d_filter import filter_bdb
+        names = ["clean.fa", "contaminated.fa", "missing.fa", "zero.fa"]
+        bdb = pd.DataFrame({"genome": names, "location": [str(root / n) for n in names]})
+        gdb = pd.DataFrame({"genome": names, "completeness": [95., 95., float("nan"), 0.],
+                            "contamination": [0., 15., 0., 0.]})
+        for comp, con, expected in [(75., 0., ["clean.fa"]),
+                                    (0., 0., ["clean.fa", "zero.fa"]),
+                                    (0., False, ["clean.fa", "contaminated.fa", "zero.fa"]),
+                                    (False, False, names), (None, None, names)]:
+            actual = filter_bdb(bdb, gdb, completeness=comp, contamination=con)["genome"].tolist()
+            require(actual == expected, f"zero/sentinel filter mismatch: {comp}, {con}: {actual}")
+        require(filter_bdb(bdb, gdb)["genome"].tolist() == names, "omitted filters changed")
+        genomes = fixture(root)
+        cases = [("zero-con", "a.fa,95,0\nb.fa,95,15\nc.fa,95,0\n", ["-con", "0"], {"a.fa", "c.fa"}),
+                 ("zero-comp", "a.fa,95,0\nb.fa,,0\nc.fa,0,0\n", ["-comp", "0", "-con", "0"], {"a.fa", "c.fa"})]
+        for label, table, flags, expected in cases:
+            (root / "quality.csv").write_text("genome,completeness,contamination\n" + table)
+            run(["dRep", "dereplicate", label, "-g", *genomes, "--genomeInfo", "quality.csv", "-p", "1", *flags], root)
+            out = root / label
+            require({r["genome"] for r in rows(out / "data_tables/Bdb.csv")} == expected,
+                    "zero threshold retained the wrong genomes")
+            winners(root, out, expected)
+            # Both survivors are singleton clusters; upstream has no MDS panel
+            # for this case. PDF rendering is covered by multi-member fixtures.
     elif mode == "bypass":
         genomes = fixture(root)[:2]
         run(["dRep", "dereplicate", "out", "-g", *genomes, "--ignoreGenomeQuality", "-p", "1"], root)
@@ -287,7 +313,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["identity", "interface", "dependencies", "default", "animf",
                                        "anin", "fastani", "quality-csv", "checkm1-table", "checkm2-table", "bypass", "helpers",
-                                       "plasmid", "missing-quality", "filename-safety", "input-diagnostics", "known-defect"])
+                                       "plasmid", "missing-quality", "filename-safety", "input-diagnostics", "zero-thresholds", "known-defect"])
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="drep-smoke-") as directory:
         root = Path(directory)

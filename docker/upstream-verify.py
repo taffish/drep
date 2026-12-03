@@ -12,7 +12,7 @@ def digest(data):
 
 def verify(manifest):
     data = json.loads(Path(manifest).read_text())
-    assert data['wheel_sha256'] == '6ab8fee0aeed3ff9c9c01c1097cd624b75971d6115520c3ed9456f64f17d8b63'
+    assert data['wheel_sha256'] == '53ea73c16d879ac6872e098eb01b2571955eb6b6d5e67c83a9ae39a93cd04abc'
     assert len(data['files']) == 27, 'incomplete upstream member manifest'
     assert len({row['member'] for row in data['files']}) == 27, 'duplicate upstream members'
     for row in data['files']:

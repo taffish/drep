@@ -1,4 +1,4 @@
-taf-drep 4.0.5-r1
+taf-drep 4.0.6-r1
 
 Purpose:
   Compare microbial genomes and select non-redundant representatives.
@@ -29,6 +29,7 @@ Common tasks:
 Common options:
   -p threads; -l minimum length; -pa primary ANI; -sa secondary ANI.
   -comp minimum completeness; -con maximum contamination.
+  -con 0 requires zero contamination; -comp 0 still rejects blank completeness.
   --primary_algorithm skani or MASH; --S_algorithm skani, ANImf, ANIn, fastANI.
   --primary_skani_min_af_both requires coverage in BOTH directions at primary.
   --ignoreGenomeQuality disables quality filtering/scoring; use deliberately.
