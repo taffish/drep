@@ -1,4 +1,4 @@
-taf-drep 4.0.6-r1
+taf-drep 4.0.7-r1
 
 Purpose:
   Compare microbial genomes and select non-redundant representatives.
@@ -37,6 +37,7 @@ Common options:
 
 Key outputs:
   data_tables/Cdb.csv: cluster assignments; Wdb.csv: selected representatives.
+  data_tables/Widb.csv: representative quality and within-cluster ANI summary.
   dereplicated_genomes/: representative FASTAs; figures/: PDF plots.
   log/ and data/: logs, intermediates and reusable work-directory caches.
 

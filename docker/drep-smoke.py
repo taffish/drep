@@ -17,7 +17,7 @@ import sys
 import tempfile
 import traceback
 
-VERSION = "4.0.6"
+VERSION = "4.0.7"
 
 
 def require(ok, message):
@@ -89,12 +89,76 @@ def winners(root, out, names):
     require(all(r["completeness"] not in ("", "NA", "nan") for r in quality), "missing winner quality")
 
 
+def winner_summary(root, evaluator=None):
+    """Small independent oracle for the 4.0.7 Widb optimization, not a benchmark."""
+    import pandas as pd
+    from drep.WorkDirectory import WorkDirectory
+    from drep.d_evaluate import evaluate_winners
+    evaluator = evaluator or evaluate_winners
+    snapshots = {}
+    # Preserve winner order; ignore self/cross-cluster edges, repeated edges and
+    # repeated membership rows. Include a multi-member cluster with no edges.
+    names = ["single.fa", "a.fa", "missing.fa"]
+    base = {
+        "Wdb": pd.DataFrame({"genome": names, "score": [8., 12., 6.], "cluster": ["2_1", "1_1", "3_1"]}),
+        "Cdb": pd.DataFrame({"genome": ["a.fa", "b.fa", "c.fa", "single.fa", "missing.fa", "other.fa", "a.fa"],
+                             "secondary_cluster": ["1_1", "1_1", "1_1", "2_1", "3_1", "3_1", "1_1"]}),
+        "Ndb": pd.DataFrame({"reference": ["a.fa"] * 5 + ["b.fa"],
+                             "querry": ["a.fa", "b.fa", "c.fa", "b.fa", "single.fa", "a.fa"],
+                             "ani": [1., .999, .981, .995, .1, .88], "unused": [42] * 6}),
+    }
+    for label in ["absent", "genome-info", "checkm-priority", "blank", "empty-edges"]:
+        wd = WorkDirectory(str(root / label))
+        tables = dict(base)
+        if label == "blank": tables["Ndb"] = pd.DataFrame({"Blank": []})
+        if label == "empty-edges": tables["Ndb"] = base["Ndb"].iloc[:0]
+        if label in ["genome-info", "checkm-priority"]:
+            tables["genomeInfo"] = pd.DataFrame({"genome": names[:2], "completeness": [100., 95.],
+                                                "contamination": [0., 3.], "length": [200, 300]})
+            tables["Tdb"] = pd.DataFrame({"genome": names + ["a.fa"], "taxonomy": ["single", "low", "missing", "high"],
+                                         "tax_confidence": [.9, .1, .8, .95]})
+        if label == "checkm-priority":
+            tables["Chdb"] = pd.DataFrame({"Bin Id": names, "Completeness": [80., 60., 40.],
+                                           "Contamination": [6., 12., 18.], "Strain heterogeneity": [1, 2, 3],
+                                           "Genome size (bp)": [400, 500, 600], "N50 (scaffolds)": [40, 50, 60]})
+        for name, table in tables.items(): wd.store_db(table, name)
+        before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (Path(wd.location) / "data_tables").iterdir()}
+        got = evaluator(wd)
+        require(list(got["genome"]) == names and list(got["score"]) == [8., 12., 6.], label + " order/score")
+        require(list(got["cluster_members"]) == [1, 3, 2], label + " membership")
+        closest = ["NA", "99.90", "nan"]
+        furthest = ["NA", "98.10", "nan"]
+        if label == "blank": closest = furthest = ["NA"] * 3
+        if label == "empty-edges": closest = furthest = ["NA", "nan", "nan"]
+        require(list(got["closest_cluster_member"]) == closest, label + " closest ANI")
+        require(list(got["furthest_cluster_member"]) == furthest, label + " furthest ANI")
+        if label == "genome-info":
+            require(list(got["completeness"]) == [100., 95., "NA"], "partial genomeInfo")
+            require(list(got["size"]) == [200, 300, "NA"], "optional genomeInfo length")
+            require(list(got["N50"]) == ["NA"] * 3, "missing genomeInfo N50")
+            require(list(got["completeness_metric"]) == ["perfect", "near", "NA"], "quality metrics")
+        elif label == "checkm-priority":
+            require(list(got["completeness"]) == [80., 60., 40.], "CheckM priority")
+            require(list(got["N50"]) == [40, 50, 60], "CheckM N50")
+            require(list(got["contamination_metric"]) == ["medium", "high", "very high"], "CheckM metrics")
+        else: require(list(got["completeness"]) == ["NA"] * 3, "absent quality")
+        if "Tdb" in tables:
+            require(list(got["taxonomy"]) == ["single", "high", "missing"], "taxonomy maximum confidence")
+        else: require(list(got["taxonomy"]) == ["NA"] * 3, "absent taxonomy")
+        after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (Path(wd.location) / "data_tables").iterdir()}
+        require(before == after, "evaluate_winners modified inputs")
+        snapshots[label] = got.to_csv(index=False)
+    print("WINNER_SUMMARY_CASES", list(snapshots), flush=True)
+    return snapshots
+
+
 def main(mode, root):
     if mode == "identity":
         import drep
         require(importlib.metadata.version("drep") == VERSION, "distribution version")
         require((Path(drep.__file__).parent / "VERSION").read_text().strip() == VERSION, "runtime VERSION")
-        require(f"dRep v{VERSION}" in run(["dRep", "-h"], root), "banner version")
+        require(re.search(r"(?<!\S)dRep v" + re.escape(VERSION) + r"(?![\w.])",
+                          run(["dRep", "-h"], root)), "banner version")
         require(run(["skani", "--version"], root).strip() == "skani 0.3.2", "skani version")
         run([sys.executable, "-m", "pip", "check"], root)
         run([sys.executable, "/usr/share/drep/upstream-verify.py", "/usr/share/drep/upstream.json"], root)
@@ -118,6 +182,8 @@ def main(mode, root):
             require(shutil.which(cmd) is not None, "missing " + cmd)
         for cmd in ["skani", "mash", "nucmer", "fastANI", "prodigal"]:
             require(re.search(r"(?m)^" + cmd + r"\.+\s+all good", text), "unavailable " + cmd)
+    elif mode == "winner-summary":
+        winner_summary(root)
     elif mode == "default":
         genomes = fixture(root)
         run(["dRep", "compare", "out", "-g", *genomes, "-p", "1"], root)
@@ -313,7 +379,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["identity", "interface", "dependencies", "default", "animf",
                                        "anin", "fastani", "quality-csv", "checkm1-table", "checkm2-table", "bypass", "helpers",
-                                       "plasmid", "missing-quality", "filename-safety", "input-diagnostics", "zero-thresholds", "known-defect"])
+                                       "plasmid", "missing-quality", "filename-safety", "input-diagnostics", "zero-thresholds", "winner-summary", "known-defect"])
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="drep-smoke-") as directory:
         root = Path(directory)
