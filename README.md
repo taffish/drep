@@ -8,6 +8,14 @@ dRep compares microbial genomes and selects representatives to produce a nonredu
 
 **[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
+## What's Included
+
+dRep 4.0.7 defaults to `dRep` for genome comparison and dereplication.
+
+- `parse_stb.py` handles scaffold-to-bin assignments. Bundled comparison tools include `skani`, `mash` and `fastANI`. The gANI and goANI methods need additional software.
+- Quality-based selection needs complete external quality tables. Incomplete tables can trigger a call to CheckM. CheckM and its database are absent, and this failure can still produce a zero exit status.
+- **Do not use** `ScaffoldLevel_dRep.py`. This bundled script skips the first sequence line of each record when counting bases, which can invalidate coverage estimates.
+
 ## Installation
 
 New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
