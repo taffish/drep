@@ -17,7 +17,7 @@ import sys
 import tempfile
 import traceback
 
-VERSION = "4.0.7"
+VERSION = "4.0.9"
 
 
 def require(ok, message):
@@ -191,12 +191,19 @@ def main(mode, root):
         m = rows(out / "data_tables/Mdb.csv")
         require("alignment_coverage" in m[0] and len(m) < 9, "not v4 sparse primary table")
         pdfs(out)
+        mds = out / "figures/Secondary_clustering_MDS.pdf"
+        require(mds.is_file() and mds.stat().st_size > 1000, "missing secondary MDS plot")
     elif mode in ("animf", "anin", "fastani"):
         genomes = fixture(root)[:2]
         algorithm = {"animf": "ANImf", "anin": "ANIn", "fastani": "fastANI"}[mode]
         run(["dRep", "compare", "out", "-g", *genomes, "-p", "1",
              "--primary_algorithm", "MASH", "--primary_clusterAlg", "average", "--S_algorithm", algorithm], root)
         out = clusters(root, "out", expected=2)
+        if algorithm in ("ANIn", "ANImf"):
+            links = sorted((out / "data" / (algorithm + "_files") / "nucmer_safe_names").glob("*.fasta"))
+            require(len(links) == 2 and all(not f.is_symlink() for f in links), "neutral MUMmer inputs")
+            require(sorted(f.read_bytes() for f in links) == sorted((root / n).read_bytes() for n in genomes),
+                    "neutral MUMmer input differs")
         pdfs(out)
     elif mode in ("quality-csv", "checkm1-table", "checkm2-table"):
         genomes = fixture(root)
@@ -248,7 +255,7 @@ def main(mode, root):
             handle.write((root / "a.fa").read_bytes())
         run(["parse_stb.py", "--reverse", "-f", "a.fa.gz", "b.fa", "-o", "bins.stb"], root)
         require((root / "bins.stb").read_text() == "a\ta.fa.gz\nb\tb.fa\n", "stb content")
-        # scaffold 缺陷不是本 helper 的成功路径；独立 known-defect mode 明确记录。
+        # ScaffoldLevel_dRep.py has its own regression check below.
     elif mode == "plasmid":
         rng = random.Random(403)
         small = "".join(rng.choice("ACGT") for _ in range(80000))
@@ -339,38 +346,37 @@ def main(mode, root):
         print(p.stdout, flush=True)
         require(p.returncode != 0 and "wrote no output" in p.stdout, "all-bad input did not fail clearly")
         require(not (root / "all-bad/data_tables/Cdb.csv").exists(), "all-bad input produced clusters")
-    elif mode == "known-defect":
-        # 加载实际安装的完整官方脚本；不替换任何科学函数或输入解析器。
+    elif mode in ("scaffold", "known-defect"):
+        # 4.0.9 fixes the former expected failure. Keep the legacy mode name
+        # callable, now checking the corrected lengths and real CLI result.
         spec = importlib.util.spec_from_file_location("original_scaffold", shutil.which("ScaffoldLevel_dRep.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         import pandas as pd
-        cases = [("single.fa", ">s\nACGTACGT\n", {"s": 8}, {"s": 0}),
-                 ("wrapped.fa", ">s\nACGT\nACGT\n", {"s": 8}, {"s": 4}),
-                 ("wrapped.fa.gz", ">s\nACGT\nACGT\n", {"s": 8}, {"s": 4}),
-                 ("records.fa", ">s\nACGT\nACGT\n>t\nACGTA\n", {"s": 8, "t": 5}, {"s": 4, "t": 0})]
-        defects = []
-        for name, text, correct, affected in cases:
+        cases = [("single.fa", ">s\nACGTACGT\n", {"s": 8}),
+                 ("wrapped.fa", ">s\nACGT\nACGT\n", {"s": 8}),
+                 ("wrapped.fa.gz", ">s\nACGT\nACGT\n", {"s": 8}),
+                 ("records.fa", ">s\nACGT\nACGT\n>t\nACGTA", {"s": 8, "t": 5})]
+        for name, text, correct in cases:
             path = root / name
             path.write_bytes(gzip.compress(text.encode()) if name.endswith(".gz") else text.encode())
             actual = module.load_scaffold2length(str(path)).set_index("scaffold")["length"].to_dict()
-            require(actual == affected and actual != correct, "known upstream defect changed: re-review required")
-            row = dict(fixture=name, expected=correct, observed=actual)
+            require(actual == correct, f"incorrect scaffold lengths for {name}: {actual}")
             delta = pd.DataFrame({"r_aln_length": [8], "r_scaff": ["s"], "q_scaff": ["q"], "total_errors": [0]})
-            try:
-                alignment, _ = module.add_cov_ani(delta, actual)
-                row["coverage"] = float(alignment.iloc[0]["coverage"])
-                require(row["coverage"] == 2, "unexpected coverage defect")
-            except ZeroDivisionError:
-                require(actual["s"] == 0, "unexpected zero division")
-                row["error"] = "ZeroDivisionError"
-            defects.append(row)
+            alignment, summary = module.add_cov_ani(delta, actual)
+            require(all(t["coverage"].tolist() == [1.0] for t in (alignment, summary)), "invalid coverage")
+            print("SCAFFOLD_LENGTHS", name, actual)
         genomes = fixture(root)[:2]
-        p = subprocess.run(["ScaffoldLevel_dRep.py", "-f", *genomes, "-o", "scaffolds", "-p", "1"],
-                           cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180)
-        print(p.stdout, flush=True)
-        require(p.returncode != 0 and "ZeroDivisionError" in p.stdout, "expected unmodified scaffold CLI failure absent")
-        print("KNOWN_UPSTREAM_DEFECT_NOT_FUNCTIONAL_PASS", json.dumps(defects), flush=True)
+        before = [(root / n).read_bytes() for n in genomes]
+        run(["ScaffoldLevel_dRep.py", "-f", *genomes, "-o", "scaffolds", "-p", "1"], root)
+        report = rows(root / "scaffolds/DereplicationInfo.csv")
+        require(len(report) == 1 and report[0]["scaffold_removed"] == "b" and
+                report[0]["scaffold_retained"] == "a", "wrong scaffold selection")
+        require(.98 < float(report[0]["coverage"]) <= 1 and .98 < float(report[0]["ani"]) <= 1,
+                "unexpected scaffold coverage or identity")
+        require((root / "scaffolds/dereplicated_scaffolds.fasta").read_bytes() == before[0],
+                "unexpected scaffold output")
+        require([(root / n).read_bytes() for n in genomes] == before, "scaffold inputs changed")
     else:
         raise ValueError(mode)
 
@@ -379,7 +385,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["identity", "interface", "dependencies", "default", "animf",
                                        "anin", "fastani", "quality-csv", "checkm1-table", "checkm2-table", "bypass", "helpers",
-                                       "plasmid", "missing-quality", "filename-safety", "input-diagnostics", "zero-thresholds", "winner-summary", "known-defect"])
+                                       "plasmid", "missing-quality", "filename-safety", "input-diagnostics", "zero-thresholds", "winner-summary", "scaffold", "known-defect"])
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="drep-smoke-") as directory:
         root = Path(directory)
@@ -391,4 +397,4 @@ if __name__ == "__main__":
             for path in root.rglob("*.log"):
                 print(f"DIAGNOSTIC {path.relative_to(root)}\n{path.read_text(errors='replace')[-12000:]}", file=sys.stderr)
             sys.exit(1)
-    print(("EXPECTED_UPSTREAM_FAILURE" if args.mode == "known-defect" else "PASS") + f" drep-smoke {args.mode}", flush=True)
+    print(f"PASS drep-smoke {args.mode}", flush=True)

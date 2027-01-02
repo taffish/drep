@@ -4,17 +4,23 @@ dRep compares microbial genomes and selects representatives to produce a nonredu
 
 > If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
 
-**TAFFISH Tool** · `drep` · `4.0.7-r1` · [Upstream](https://drep.readthedocs.io/) · [TAFFISH Hub](https://taffish.github.io/en/apps/drep/4.0.7-r1/)
+**TAFFISH Tool** · `drep` · `4.0.9-r1` · [Upstream](https://drep.readthedocs.io/) · [TAFFISH Hub](https://taffish.github.io/en/apps/drep/4.0.9-r1/)
 
 **[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
 ## What's Included
 
-dRep 4.0.7 defaults to `dRep` for genome comparison and dereplication.
+dRep 4.0.9 defaults to `dRep` for genome comparison and dereplication.
 
 - `parse_stb.py` handles scaffold-to-bin assignments. Bundled comparison tools include `skani`, `mash` and `fastANI`. The gANI and goANI methods need additional software.
 - Quality-based selection needs complete external quality tables. Incomplete tables can trigger a call to CheckM. CheckM and its database are absent, and this failure can still produce a zero exit status.
-- **Do not use** `ScaffoldLevel_dRep.py`. This bundled script skips the first sequence line of each record when counting bases, which can invalidate coverage estimates.
+- `ScaffoldLevel_dRep.py` compares scaffolds in priority order. Version 4.0.9 counts the first sequence line of each record. Recheck earlier results in a new directory. Avoid single-file runs because they can duplicate records.
+
+**Protect your inputs.** Give each run a fresh, dedicated work directory.
+Keep inputs, earlier results and independent backups outside it. When saving
+representatives, `dRep dereplicate` deletes and recreates the entire
+`dereplicated_genomes/` tree under the work directory, including unrelated
+nested files. Check inputs and outputs after each run, even on exit 0.
 
 ## Installation
 
@@ -24,7 +30,7 @@ Container platforms: `linux/amd64`, `linux/arm64`.
 
 ```sh
 taf update
-taf install drep 4.0.7-r1
+taf install drep 4.0.9-r1
 ```
 
 ## Data and Databases
@@ -56,7 +62,7 @@ same way. There is no automatic mount/discovery of arbitrary host data.
 
 #### Backend Usage and Capability Matrix
 
-For inputs/output under the current directory, the commands above are
+For inputs and outputs under the current directory, the examples below are
 backend-neutral. Select `TAFFISH_CONTAINER_BACKEND=docker`, `podman` or `apptainer`.
 The optional shared-input bind is backend-specific:
 
@@ -89,31 +95,71 @@ The installation tree is immutable and Python bytecode writes are disabled.
 Put one genome per `.fa` file in `genomes/`, with unique names and no spaces. Use a new `out-compare/` path to avoid cached comparisons.
 
 ```sh
-taf-drep-v4.0.7-r1 dRep compare out-compare -g genomes/*.fa -p 8
+taf-drep-v4.0.9-r1 dRep compare out-compare -g genomes/*.fa -p 8
 ```
 
 Inspect `out-compare/data_tables/Cdb.csv` for cluster assignments and `out-compare/data_tables/Ndb.csv` for secondary comparisons.
 
 ## Usage
 
-### Known Upstream Defect: Scaffold Helper
+### Scaffold and bin helpers
 
-**Do not use the bundled `ScaffoldLevel_dRep.py` for scaffold analysis.** The
-original 4.0.7 script skips each FASTA record's first sequence line when counting
-length. A single-line record is counted as zero and can cause division by zero;
-multiline/gzip records are undercounted, and coverage can exceed its correct
-value. Rewrapping FASTA is not a reliable fix.
+Use separate, uncompressed FASTA files with unique record IDs. The first file
+has priority. Check that each file ends with a newline. Add any missing final
+newline to a working copy and use a new output directory.
 
-The maintainer explicitly selected original-upstream packaging for this release.
-The script is retained, not patched, deleted, replaced by an older version or
-wrapped to hide its failure. A separate expected-failure reproduction records
-the defect; it is **not** a successful scaffold functional test. This known
-auxiliary limitation does not mean the main `dRep compare` and `dereplicate`
-paths use the defective parser: they use a separate length routine and are
-validated independently. Use a separately validated tool/version for scaffold
-analysis. This app is not a claim that every upstream operation is bug-free.
+**Keep all inputs and backups outside the output directory.**
+`ScaffoldLevel_dRep.py` takes a directory with `-o` or `--outdir` and writes
+`dereplicated_scaffolds.fasta` there. If an input already occupies that
+path, the script can overwrite it with the result and exit 0 without
+changing the file size. Use a fresh `out-scaffolds/` for the example below.
+Compare input checksums before and after the run. If an input changed,
+restore it from an independent backup and rerun in a new directory.
 
-Install the published app with `taf install drep`, then:
+```sh
+taf-drep ScaffoldLevel_dRep.py -f a.fa b.fa -o out-scaffolds -p 1
+```
+
+Read `out-scaffolds/DereplicationInfo.csv` for removals and inspect
+`out-scaffolds/dereplicated_scaffolds.fasta` for retained records. Earlier
+versions skipped each first sequence line in the coverage denominator, which
+could yield inflated values or division by zero. Rerun with 4.0.9 in a new
+directory. **Avoid single-file self-comparisons.** With one input file
+containing one scaffold, the helper returned 0 and wrote two copies of
+that record.
+
+With multiple files, `ScaffoldLevel_dRep.py` can join the next retained
+header to the previous sequence line if the earlier file lacks a final
+newline. In a two-record test, the command exited 0 and reported no removals,
+yet only one header started a line. After adding the newline to a copy and
+rerunning in a fresh directory, both headers started their own lines. Check
+the IDs, counts and contents of retained records against the inputs and
+removal table. Count headers at the start of a line.
+
+**Check the actual output paths before running either mode of `parse_stb.py`.**
+Use a fresh output location, separate from every input, and keep independent
+backups. `--reverse` overwrites `-o`. Pointing it at an input can replace
+that file with a table. In a test with two headerless files, it emptied
+the input used as `-o`. Both outcomes can return 0.
+
+Extraction with
+`parse_stb.py -f combined.fa -s mapping.stb -o run1` appends to
+`run1_<bin>.fa`. Use a unique, nonempty prefix for each run, a two-column
+tab-separated mapping and simple bin names. Check each derived path.
+For example, prefix `run1` and bin `one` produce `run1_one.fa`. If this
+is the input path, extraction can append a second copy of a record to the
+input and exit 0. Pass exactly one FASTA to extract bins. Multiple FASTAs
+can return 0 with a diagnostic and no bin files. Omitting the prefix can
+raise an `IndexError`. Check that inputs are unchanged and verify table
+entries, bin contents and counts. After a collision, restore the original
+from backup and rerun with fresh, separate paths.
+
+### Compare and dereplicate
+
+After installation, use a fresh directory for each command. If you already
+ran the quick start, keep that result and choose a new name for
+`out-compare` before repeating it. Check the [retained genome count](#inputs)
+and keep `genomes.stb` separate from all inputs.
 
 ```sh
 taf-drep dRep compare out-compare -g genomes/*.fa -p 8
@@ -167,10 +213,10 @@ identical results.
 ### TAFFISH help
 
 ```sh
-taf-drep-v4.0.7-r1 --help
+taf-drep-v4.0.9-r1 --help
 ```
 
-See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/drep/4.0.7-r1/) for the original help and, where available, structured guides, parameters and command previews.
+See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/drep/4.0.9-r1/) for the original help and, where available, structured guides, parameters and command previews.
 
 ## Inputs and Outputs
 
@@ -182,7 +228,7 @@ See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/drep/4.0.7-r
 | Native quality CSV/TSV | `genome,completeness,contamination`; percentages are 0–100, not fractions. |
 | Raw CheckM1 table | Tab-delimited `--tab_table` output, including Bin Id, Completeness, Contamination. |
 | Raw CheckM2 table | `quality_report.tsv` with Name, Completeness, Contamination; General/Specific completeness fallback is also supported by upstream. |
-| Output directory | Writable, preferably new for each input/parameter set. dRep can reuse cached work-directory results. |
+| Output directory | Use a fresh, writable work directory. Keep inputs and backups outside it to prevent deletion and avoid cached results. |
 
 The quality table must include **every** input genome. dRep restores a missing
 filename extension only if the match is unique; ambiguous names need correction.
@@ -193,6 +239,25 @@ review the log, not just the process status. This behavior is also unchanged.
 Supplying a partial table is not an offline
 quality-estimation strategy. CheckM2 is accepted as an input format, not invoked
 as a substitute for CheckM1.
+
+**Count genomes after filtering.** With `--genomeInfo` and the default
+`--centrality_weight` of 1, `dRep dereplicate` can exit 1 during scoring
+after writing intermediate tables. Count data rows in `data_tables/Bdb.csv`
+and `data_tables/Cdb.csv`, then check for `Wdb.csv` and representative
+files. The following tests wrote neither winners nor representative files.
+
+- One genome passed the quality filters in a two-input test. Scoring
+  stopped with `KeyError: 'reference'`. A single input with a two-row
+  quality table gave the same error. The log reported 200% passing in
+  that case, but only one genome appeared in each of Bdb and Cdb.
+- When the quality filters excluded both inputs, Bdb and Cdb contained
+  no data rows and scoring stopped with `IndexError`.
+
+Review the input list, quality rows, units and intended filters before
+rerunning in a new directory. A control retaining two genomes at zero
+thresholds completed. Setting `--centrality_weight` to 0 also let the
+one-survivor test finish, but changes the scoring rule. Choose the scoring
+and filtering criteria appropriate to your analysis.
 
 Common defaults: minimum length 50,000 bp; minimum completeness 75%; maximum
 contamination 25%; primary ANI 0.9; secondary ANI 0.95. These are upstream
@@ -210,10 +275,10 @@ Leading comments
 are ignored by the main length/N50 parser, but are not a guarantee that every
 external comparison tool accepts a given FASTA.
 
-Version 4.0.5 passes external commands as argument lists and supplies neutral
-hardlinks/copies to ANImf's MUMmer invocation. This fixes upstream shell handling
-of genome filenames; it does not promise every legacy helper accepts arbitrary
-working-directory names. Prefer simple paths. TAFFISH command mode joins shell
+dRep supplies neutral hardlinks or copies to MUMmer for ANImf since
+4.0.5 and ANIn since 4.0.8. Earlier releases could interpret special
+characters in input names as shell syntax. Use the current package.
+Prefer simple paths. TAFFISH command mode joins shell
 text. For a simple filename containing only spaces, pass literal shell quoting
 through the wrapper, for example:
 
@@ -232,8 +297,7 @@ taf-drep dRep compare out-list -g genomes.txt \
   --primary_algorithm MASH --S_algorithm ANImf -p 1
 ```
 
-TAFFISH 0.12 command mode can emit an unquoted heredoc for complex commands;
-inner single quotes do not prevent host-side command substitution in that form.
+Command mode joins shell text. Inner quotes alone can be unsafe.
 Do not interpolate untrusted names or shell syntax into CLI command strings,
 including through host wildcard expansion. The path-list route keeps names as
 data and is tested through the real wrapper. Paths containing newlines or
@@ -252,6 +316,16 @@ and shared quality tables must remain read-only.
 - `figures/*.pdf`: static plots. Small/degenerate inputs may not yield all plots.
 - `log/`, `data/`: diagnostics, intermediate files and clustering caches.
 
+`dRep dereplicate` writes `Wdb.csv` before clearing
+`<work_directory>/dereplicated_genomes/` and copying the selected files.
+If that directory contains an
+input selected as a representative, deletion can leave the source missing
+and copying can fail with exit 1. An unselected input can disappear while
+the command still exits 0. Verify that the original inputs are intact and
+compare representative names and contents with the selection table and
+original files. If anything was lost, restore it from an independent backup,
+move inputs outside the work directory and rerun in a new directory.
+
 The unmodified upstream plotting code still uses legacy `MASH`/`ANIn` labels
 in some primary/scatter plots, including runs using skani. Determine the actual
 method from your command, logs and data tables, not those labels. Small synthetic
@@ -261,19 +335,20 @@ For legible plot labels, use short ASCII filenames. The bundled plotting font
 can render Chinese characters as empty boxes even when the file list is read
 correctly. Check `data_tables/Cdb.csv` for the original genome names.
 
-Reusing an output directory can reuse old databases/parameters. Choose a new
-directory when changing the analysis; archive inputs, options and quality
-provenance with your results. This is upstream work-directory behavior, not a
-TAFFISH resume contract.
+Reusing a work directory can reuse old databases and parameters. In particular,
+`dRep compare` rejects a new `-g` list when that directory already contains
+`Bdb`, even with `--no_reuse_primary_comparisons`. Keep the original results
+and start in a fresh directory. Archive inputs, options and quality provenance
+with your results.
 
 ## Technical Details
 
-Release: [v4.0.7-r1](https://github.com/taffish/drep/tree/v4.0.7-r1) · [Package manifest](https://github.com/taffish/drep/blob/43fcf802a62e01987658fdf19155474f3d7e03e2/taffish.toml) · Image: `ghcr.io/taffish/drep:4.0.7-r1`
+Release: [v4.0.9-r1](https://github.com/taffish/drep/tree/v4.0.9-r1) · [Package manifest](https://github.com/taffish/drep/blob/v4.0.9-r1/taffish.toml) · Image: `ghcr.io/taffish/drep:4.0.9-r1`
 
 <details>
 <summary>Package overview</summary>
 
-`drep` packages dRep **4.0.7-r1** for TAFFISH, for comparing and de-replicating microbial genomes and metagenome-assembled genomes (MAGs).
+`drep` packages dRep **4.0.9-r1** for TAFFISH, for comparing and de-replicating microbial genomes and metagenome-assembled genomes (MAGs).
 
 </details>
 
@@ -281,10 +356,10 @@ Release: [v4.0.7-r1](https://github.com/taffish/drep/tree/v4.0.7-r1) · [Package
 <summary>Package Identity</summary>
 
 - Command: `taf-drep`; kind: tool; packaging license: Apache-2.0.
-- Image: `ghcr.io/taffish/drep:4.0.7-r1`.
+- Image: `ghcr.io/taffish/drep:4.0.9-r1`.
 - Native platforms: `linux/amd64`, `linux/arm64`.
-- Upstream: [dRep v4.0.7](https://github.com/MrOlm/drep/releases/tag/v4.0.7), MIT;
-  tag commit `0313a8f6a097ade6873206f19cc41c6e2ff570c7`.
+- Upstream: [dRep v4.0.9](https://github.com/MrOlm/drep/releases/tag/v4.0.9), MIT;
+  tag commit `462f6b519e404ea946340edbf849c8d78d9b9e7f`.
 
 </details>
 
@@ -308,7 +383,8 @@ Rust and compiler caches are confined to the skani builder stage.
 
 Supported paths are genome comparison; dereplication using a complete supplied
 quality table or an explicit quality bypass; skani/Mash primary clustering;
-skani/ANImf/ANIn/fastANI secondary comparisons; and parse_stb.py. The retained scaffold helper has the known defect below.
+skani/ANImf/ANIn/fastANI secondary comparisons, `parse_stb.py` and
+ordered, multi-file `ScaffoldLevel_dRep.py` calls.
 
 CheckM, its database, ANIcalculator/gANI, NSimScan/goANI and Centrifuge are not bundled.
 `dRep check_dependencies` lists all upstream optional tools, so ERROR next to
@@ -328,6 +404,10 @@ Matplotlib PDFs are static outputs, not a GUI/server. No GPU is required.
 <details>
 <summary>Version 4 Migration and Boundaries</summary>
 
+Version 4.0.9 fixes the scaffold helper's length calculation. Version 4.0.8
+updated ANIn filename handling and the secondary MDS plot's compatibility
+with newer scikit-learn versions. This image still uses scikit-learn 1.3.2.
+
 Version 4.0.7 optimizes generation of the representative summary table
 `data_tables/Widb.csv` without changing its output contract. This packaging
 does not claim a production performance benchmark.
@@ -338,13 +418,16 @@ completeness values. Neither flag means "disable quality filtering"; only use
 `--ignoreGenomeQuality` when you deliberately want to bypass quality filtering
 and scoring. Re-run into a fresh output directory to avoid old cached results.
 
-Read the [fixed-tag changelog](https://github.com/MrOlm/drep/blob/v4.0.7/CHANGELOG.md)
+Read the [fixed-tag changelog](https://github.com/MrOlm/drep/blob/v4.0.9/CHANGELOG.md)
 before comparing results against older analyses:
 
 - Both clustering stages now default to skani; primary linkage defaults to
   single, while secondary linkage remains average.
-- Under skani, Mdb is sparse, with self-comparison rows since 4.0.4. Missing
-  pairwise rows are not zero-ANI measurements. Use Bdb/Cdb as the input inventory.
+- In the default multi-genome skani test, the raw primary results included
+  self-comparisons. The sparse path filtered them out before writing Mdb.
+  Mdb had two rows and no self-comparisons. Ndb had five rows, including
+  three self-comparisons. A missing pair in Mdb gives no ANI measurement
+  for that pair. Check Bdb and Cdb for the retained genome inventory.
 - skani aligned coverage now uses 0–1 fractions. This corrects a results-affecting
   upstream bug, so older skani results can differ.
 - `--low_ram_primary_clustering` was removed; union-find handles single linkage.
@@ -361,11 +444,11 @@ before comparing results against older analyses:
 <summary>Reproducibility and Container Size</summary>
 
 The official wheel SHA256 is
-`2f27c40ea40a212cda0a4079ffe74b58334df967042a667561c26f9e1d19085a`.
+`8c15b0220319abe72458b28730f85fe8a77261d5a16c7842d355bfe4fbd89aef`.
 All installed dRep modules, package metadata and script bodies are checked
 against that wheel. Only pip's standard shebang normalization is allowed.
 `/usr/share/drep/upstream.json` records those hashes. No upstream source is
-patched, including the defective scaffold helper.
+patched.
 
 skani 0.3.2 is compiled from its fixed official source SHA256
 `5cae2fc3b8c57881fd9d3494c372eb8c8703eb69900513bfaef01f8892c55ae0`.
@@ -381,12 +464,10 @@ inventories are retained under `/usr/share/drep`. Pip/apt caches, Python build
 headers and generated bytecode are removed in the installation layer, while
 runtime libraries, fonts, metadata and notices are retained.
 
-Final native image sizes are 594,913,306 bytes on ARM64 and 581,728,768 bytes
-on amd64 (uncompressed engine sizes); the amd64 SIF is 171,274,240 bytes.
-Each native image is 10,107 bytes larger than the measured 4.0.6-r1 image;
-there is no material size regression. Installed-package and layer profiles
-were checked. Required numerical libraries, PDF fonts and license notices
-are retained; no runtime dependency was removed merely to reduce size.
+Docker reported 581,730,773 bytes on native amd64 and 594,915,311 bytes on
+native arm64 for the local test images. These logical sizes depend on the
+resolved packages. They do not measure download size or host disk use.
+The Docker build keeps the Rust build tree out of the runtime image.
 
 </details>
 
@@ -400,20 +481,16 @@ quality tables, explicit bypass, representative identity, gzip/STB, bidirectiona
 coverage, missing quality, literal filenames, unreadable-input diagnostics and
 zero-valued quality thresholds (including blank completeness and explicit bypass),
 and representative summaries with sparse/blank comparisons and optional metadata.
-The retained scaffold defect has a separate expected-failure reproduction,
-never counted as successful scaffold functionality.
-
-Native ARM64 Docker/Podman and xjp amd64 Docker/Podman/Apptainer validation
-passed for this candidate: 315 exact checks and 100 real-wrapper checks,
-including ordinary-user read-only runs, input integrity, output ownership,
-representative summaries and permission-tree checks. The five summary fixtures
-also produce byte-identical CSV output under the old and new implementations.
-Seven final-wrapper PDFs (13 pages) were rendered and visually checked.
-The wrapper checks include five expected-failure reproductions of the retained
-scaffold defect; these are boundary checks, not scaffold functionality acceptance.
-Synthetic fixtures are packaging tests, not production scientific validation.
-Publication remains manual; inspect Action/Index after publication and use a
-new immutable successor for any app regression.
+The scaffold regression checks single-line, wrapped, compressed and
+multi-record lengths, coverage and the two-file helper's actual output.
+Local validation used Docker and Podman on native amd64 and arm64, plus
+a read-only Apptainer SIF on Linux amd64. Each offline run checked the 16
+required commands together and ran the 19 manifest tests separately.
+Docker and Podman also passed the same checks with a read-only root filesystem
+and a non-root user. Wrapper runs checked table contents, selected file bytes,
+shared inputs and diagnostics. A passing regression can confirm a documented
+upstream failure. Synthetic examples test packaging only. Check your own
+data and results.
 
 </details>
 
@@ -440,7 +517,7 @@ MIT license, also declaring MIT OR Apache-2.0 in Cargo metadata. Debian tools
 and Python dependencies retain their own licenses/notices in the image; MUMmer,
 Mash, fastANI and Prodigal are not relicensed by this wrapper.
 
-The dRep 4.0.7 source and wheel declare MIT but do not include a separate
+The dRep 4.0.9 source and wheel declare MIT but do not include a separate
 LICENSE/COPYING file. The original setup.py license declaration is retained at
 `/usr/share/drep/upstream-setup.py`, with the untouched installed METADATA and
 upstream source notices. No invented copyright attribution or replacement
