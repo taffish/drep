@@ -8,7 +8,7 @@ dRep is developed by the [dRep project](https://drep.readthedocs.io/). [TAFFISH]
 
 **TAFFISH Tool** · `drep` · `4.0.9-r1`
 
-📖 **Usage guide** — Explore commands and parameters on [TAFFISH Hub](https://taffish.github.io/en/apps/drep/4.0.9-r1/).\
+📖 **Usage guide** — See how to install and use this version on [TAFFISH Hub](https://taffish.github.io/en/apps/drep/4.0.9-r1/).\
 📦 **Container images** — Available on [Docker Hub](https://hub.docker.com/r/taffish/drep) and [GHCR](https://github.com/taffish/drep/pkgs/container/drep).
 
 **[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
